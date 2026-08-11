@@ -11,7 +11,7 @@
     "dev": "concurrently -n API,WORKER,WEB -c cyan,yellow,magenta \"npm run dev -w @shelfiq/api\" \"npm run dev:worker -w @shelfiq/api\" \"npm run dev -w @shelfiq/web\"",
     "build": "npm run build -w @shelfiq/shared && npm run build -w @shelfiq/api && npm run build -w @shelfiq/web",
     "typecheck": "npm run build -w @shelfiq/shared && npm run typecheck -w @shelfiq/shared && npm run typecheck -w @shelfiq/api && npm run typecheck -w @shelfiq/web",
-    "lint": "eslint \"**/*.{ts,tsx}\" --max-warnings=0",
+    "lint": "npm run build -w @shelfiq/shared && eslint \"**/*.{ts,tsx}\" --max-warnings=0",
     "test": "npm run test --workspaces --if-present",
     "test:coverage": "npm run test:coverage --workspaces --if-present",
     "db:generate": "prisma generate",
