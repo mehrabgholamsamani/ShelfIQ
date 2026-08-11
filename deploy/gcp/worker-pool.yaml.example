@@ -1,0 +1,34 @@
+apiVersion: run.googleapis.com/v1
+kind: WorkerPool
+metadata:
+  name: shelfiq-worker
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/cloudsql-instances: PROJECT_ID:europe-north1:shelfiq-db
+    spec:
+      serviceAccountName: shelfiq-runtime@PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - image: europe-north1-docker.pkg.dev/PROJECT_ID/shelfiq/api:latest
+          command: ["node"]
+          args: ["apps/api/dist/worker.js"]
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: SHELF_ANALYZER
+              value: gemini
+            - name: GEMINI_MODEL
+              value: gemini-3.6-flash
+            - name: STORAGE_PROVIDER
+              value: gcs
+            - name: GCS_BUCKET
+              value: PROJECT_ID-shelfiq-images
+            - name: WORKER_ID
+              value: cloud-run-worker
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: shelfiq-database-url, key: latest }
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef: { name: shelfiq-gemini-api-key, key: latest }
