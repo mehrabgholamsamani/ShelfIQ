@@ -1,0 +1,420 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum VisitStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ProcessingStatus {
+  PENDING
+  UPLOADED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ProgressStep {
+  UPLOADING
+  QUEUED
+  ANALYZING
+  MATCHING
+  CALCULATING
+  COMPLETE
+  FAILED
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum MatchStatus {
+  MATCHED
+  LOW_CONFIDENCE
+  UNMATCHED
+}
+
+enum AnalyzerSource {
+  SEEDED
+  MOCK
+  GEMINI
+}
+
+enum IssueType {
+  OUT_OF_STOCK
+  LOW_FACINGS
+  ASSORTMENT_GAP
+  SHELF_SHARE_GAP
+}
+
+enum IssueSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IssueStatus {
+  OPEN
+  ASSIGNED
+  RESOLVED
+}
+
+enum IssueEventType {
+  DETECTED
+  STATUS_CHANGED
+  RESOLVED
+  ADDED_TO_ROUTE
+  FIELD_REP_ARRIVED
+  VERIFICATION_SCAN
+  VERIFIED_RESOLUTION
+}
+
+enum RouteStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum RouteStopStatus {
+  PENDING
+  ARRIVED
+  COMPLETED
+  SKIPPED
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  users     User[]
+  brands    Brand[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  name           String
+  email          String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("users")
+}
+
+model Brand {
+  id             String        @id @default(cuid())
+  organizationId String?       @map("organization_id")
+  name           String        @unique
+  isOwned        Boolean       @default(false) @map("is_owned")
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  products       Product[]
+
+  @@index([organizationId])
+  @@map("brands")
+}
+
+model Category {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  products    Product[]
+  shelfImages ShelfImage[]
+  issues      Issue[]
+
+  @@map("categories")
+}
+
+model Product {
+  id              String               @id @default(cuid())
+  brandId         String               @map("brand_id")
+  categoryId      String               @map("category_id")
+  name            String
+  sku             String               @unique
+  sizeMl          Int                  @map("size_ml")
+  active          Boolean              @default(true)
+  priorityWeight  Decimal              @default(0.5) @map("priority_weight") @db.Decimal(3, 2)
+  brand           Brand                @relation(fields: [brandId], references: [id])
+  category        Category             @relation(fields: [categoryId], references: [id])
+  detections      Detection[]
+  targets         StoreProductTarget[]
+  aliases         ProductAlias[]
+  issues          Issue[]
+
+  @@index([brandId, categoryId])
+  @@map("products")
+}
+
+model Retailer {
+  id     String  @id @default(cuid())
+  name   String  @unique
+  stores Store[]
+
+  @@map("retailers")
+}
+
+model Store {
+  id             String               @id @default(cuid())
+  retailerId     String               @map("retailer_id")
+  name           String
+  address        String
+  city           String
+  region         String
+  latitude       Decimal              @db.Decimal(9, 6)
+  longitude      Decimal              @db.Decimal(9, 6)
+  priorityWeight Decimal              @default(0.5) @map("priority_weight") @db.Decimal(3, 2)
+  retailer       Retailer             @relation(fields: [retailerId], references: [id])
+  visits         Visit[]
+  targets        StoreProductTarget[]
+  issues         Issue[]
+  routeStops     RouteStop[]
+
+  @@index([retailerId])
+  @@index([region, city])
+  @@map("stores")
+}
+
+model Visit {
+  id          String       @id @default(cuid())
+  storeId     String       @map("store_id")
+  visitedAt   DateTime     @map("visited_at")
+  status      VisitStatus
+  notes       String?
+  store       Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  shelfImages ShelfImage[]
+
+  @@index([storeId, visitedAt(sort: Desc)])
+  @@index([visitedAt, status])
+  @@map("visits")
+}
+
+model ShelfImage {
+  id                   String           @id @default(cuid())
+  visitId              String           @map("visit_id")
+  categoryId           String?          @map("category_id")
+  imageUrl             String           @map("image_url")
+  storagePath          String?          @map("storage_path")
+  imageMimeType        String?          @map("image_mime_type")
+  imageSizeBytes       Int?             @map("image_size_bytes")
+  processingStatus     ProcessingStatus @map("processing_status")
+  progressStep         ProgressStep     @default(QUEUED) @map("progress_step")
+  analyzerSource       AnalyzerSource   @default(SEEDED) @map("analyzer_source")
+  safeError            String?          @map("safe_error")
+  availability         Decimal?         @db.Decimal(5, 2)
+  assortmentCompliance Decimal?         @map("assortment_compliance") @db.Decimal(5, 2)
+  facingCompliance     Decimal?         @map("facing_compliance") @db.Decimal(5, 2)
+  shelfShare           Decimal?         @map("shelf_share") @db.Decimal(5, 2)
+  warnings             Json?
+  createdAt            DateTime         @default(now()) @map("created_at")
+  processedAt          DateTime?        @map("processed_at")
+  visit                Visit            @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  category             Category?        @relation(fields: [categoryId], references: [id])
+  detections           Detection[]
+  analysisJob          AnalysisJob?
+  sourceIssues         Issue[]          @relation("IssueSourceScan")
+  issueEvents          IssueEvent[]
+  verifiedRouteStop    RouteStop?       @relation("RouteStopVerification")
+
+  @@index([visitId])
+  @@index([processingStatus, createdAt])
+  @@index([categoryId])
+  @@map("shelf_images")
+}
+
+model Detection {
+  id                   String      @id @default(cuid())
+  shelfImageId         String      @map("shelf_image_id")
+  productId            String?     @map("product_id")
+  matchStatus          MatchStatus @default(MATCHED) @map("match_status")
+  candidateSku         String?     @map("candidate_sku")
+  candidateProductName String?     @map("candidate_product_name")
+  confidence           Decimal     @db.Decimal(5, 4)
+  bboxX                Decimal     @map("bbox_x") @db.Decimal(6, 5)
+  bboxY                Decimal     @map("bbox_y") @db.Decimal(6, 5)
+  bboxWidth            Decimal     @map("bbox_width") @db.Decimal(6, 5)
+  bboxHeight           Decimal     @map("bbox_height") @db.Decimal(6, 5)
+  facingCount          Int         @map("facing_count")
+  shelfImage           ShelfImage  @relation(fields: [shelfImageId], references: [id], onDelete: Cascade)
+  product              Product?    @relation(fields: [productId], references: [id])
+
+  @@unique([shelfImageId, productId])
+  @@index([productId])
+  @@map("detections")
+}
+
+model ProductAlias {
+  id             String  @id @default(cuid())
+  productId      String  @map("product_id")
+  normalizedName String  @unique @map("normalized_name")
+  product        Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_aliases")
+}
+
+model AnalysisJob {
+  id          String     @id @default(cuid())
+  scanId      String     @unique @map("scan_id")
+  status      JobStatus  @default(QUEUED)
+  retryCount  Int        @default(0) @map("retry_count")
+  maxRetries  Int        @default(3) @map("max_retries")
+  availableAt DateTime   @default(now()) @map("available_at")
+  lockedAt    DateTime?  @map("locked_at")
+  lockedBy    String?    @map("locked_by")
+  errorCode   String?    @map("error_code")
+  errorReason String?    @map("error_reason")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  startedAt   DateTime?  @map("started_at")
+  finishedAt  DateTime?  @map("finished_at")
+  scan        ShelfImage @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt, createdAt])
+  @@map("analysis_jobs")
+}
+
+model Issue {
+  id              String           @id @default(cuid())
+  dedupKey        String           @unique @map("dedup_key")
+  storeId         String           @map("store_id")
+  productId       String?          @map("product_id")
+  categoryId      String?          @map("category_id")
+  sourceScanId    String           @map("source_scan_id")
+  type            IssueType
+  severity        IssueSeverity
+  status          IssueStatus      @default(OPEN)
+  observedValue   Decimal?         @map("observed_value") @db.Decimal(8, 2)
+  targetValue     Decimal?         @map("target_value") @db.Decimal(8, 2)
+  firstSeenAt     DateTime         @map("first_seen_at")
+  lastSeenAt      DateTime         @map("last_seen_at")
+  occurrenceCount Int              @default(1) @map("occurrence_count")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  store           Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product         Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  category        Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  sourceScan      ShelfImage       @relation("IssueSourceScan", fields: [sourceScanId], references: [id])
+  events          IssueEvent[]
+  routeStops      RouteStopIssue[]
+
+  @@index([status, severity, lastSeenAt(sort: Desc)])
+  @@index([storeId, status])
+  @@index([type, status])
+  @@map("issues")
+}
+
+model IssueEvent {
+  id            String         @id @default(cuid())
+  issueId       String         @map("issue_id")
+  scanId        String?        @map("scan_id")
+  type          IssueEventType
+  routeStopId   String?        @map("route_stop_id")
+  dedupKey      String?        @unique @map("dedup_key")
+  observedValue Decimal?       @map("observed_value") @db.Decimal(8, 2)
+  targetValue   Decimal?       @map("target_value") @db.Decimal(8, 2)
+  beforeValue   Decimal?       @map("before_value") @db.Decimal(8, 2)
+  afterValue    Decimal?       @map("after_value") @db.Decimal(8, 2)
+  message       String
+  createdAt     DateTime       @default(now()) @map("created_at")
+  issue         Issue          @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  scan          ShelfImage?    @relation(fields: [scanId], references: [id], onDelete: SetNull)
+  routeStop     RouteStop?     @relation(fields: [routeStopId], references: [id], onDelete: SetNull)
+
+  @@unique([issueId, scanId, type])
+  @@index([issueId, createdAt])
+  @@index([routeStopId])
+  @@map("issue_events")
+}
+
+model FieldRoute {
+  id                       String      @id @default(cuid())
+  status                   RouteStatus @default(PLANNED)
+  startingLatitude         Decimal     @map("starting_latitude") @db.Decimal(9, 6)
+  startingLongitude        Decimal     @map("starting_longitude") @db.Decimal(9, 6)
+  startingLabel            String      @map("starting_label")
+  availableMinutes         Int         @map("available_minutes")
+  maxStores                Int         @map("max_stores")
+  region                   String?
+  minimumOpportunityScore  Decimal?    @map("minimum_opportunity_score") @db.Decimal(5, 2)
+  totalDistanceKm          Decimal     @map("total_distance_km") @db.Decimal(8, 2)
+  estimatedDurationMinutes Int         @map("estimated_duration_minutes")
+  opportunityAddressed     Decimal     @map("opportunity_addressed") @db.Decimal(8, 2)
+  createdAt                DateTime    @default(now()) @map("created_at")
+  updatedAt                DateTime    @updatedAt @map("updated_at")
+  startedAt                DateTime?   @map("started_at")
+  completedAt              DateTime?   @map("completed_at")
+  stops                    RouteStop[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@map("field_routes")
+}
+
+model RouteStop {
+  id                     String           @id @default(cuid())
+  routeId                String           @map("route_id")
+  storeId                String           @map("store_id")
+  stopOrder              Int              @map("stop_order")
+  opportunityScore       Decimal          @map("opportunity_score") @db.Decimal(5, 2)
+  status                 RouteStopStatus  @default(PENDING)
+  distanceFromPreviousKm Decimal          @map("distance_from_previous_km") @db.Decimal(8, 2)
+  travelMinutes          Int              @map("travel_minutes")
+  serviceMinutes         Int              @default(30) @map("service_minutes")
+  scoreSnapshot          Json             @map("score_snapshot")
+  selectionReasons       Json             @map("selection_reasons")
+  verificationScanId     String?          @unique @map("verification_scan_id")
+  arrivedAt              DateTime?        @map("arrived_at")
+  completedAt            DateTime?        @map("completed_at")
+  createdAt              DateTime         @default(now()) @map("created_at")
+  route                  FieldRoute       @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  store                  Store            @relation(fields: [storeId], references: [id])
+  verificationScan       ShelfImage?      @relation("RouteStopVerification", fields: [verificationScanId], references: [id], onDelete: SetNull)
+  issues                 RouteStopIssue[]
+  issueEvents            IssueEvent[]
+
+  @@unique([routeId, stopOrder])
+  @@unique([routeId, storeId])
+  @@index([routeId, status, stopOrder])
+  @@index([storeId, status])
+  @@map("route_stops")
+}
+
+model RouteStopIssue {
+  routeStopId     String    @map("route_stop_id")
+  issueId         String    @map("issue_id")
+  issueScore      Decimal   @map("issue_score") @db.Decimal(5, 2)
+  scoreComponents Json      @map("score_components")
+  reasons         Json
+  createdAt       DateTime  @default(now()) @map("created_at")
+  routeStop       RouteStop @relation(fields: [routeStopId], references: [id], onDelete: Cascade)
+  issue           Issue     @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@id([routeStopId, issueId])
+  @@index([issueId])
+  @@map("route_stop_issues")
+}
+
+model StoreProductTarget {
+  storeId       String  @map("store_id")
+  productId     String  @map("product_id")
+  required      Boolean @default(true)
+  targetFacings Int     @map("target_facings")
+  store         Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product       Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, productId])
+  @@index([productId])
+  @@map("store_product_targets")
+}
