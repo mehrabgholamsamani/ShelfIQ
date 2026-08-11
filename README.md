@@ -8,6 +8,23 @@ It is not an AI image demo wrapped in a dashboard. The interesting part begins a
 
 All companies, retailers, stores, products, and commercial patterns in this repository are fictional. The demo dataset is deterministic and synthetic.
 
+## Live deployment
+
+**[Open ShelfIQ on Google Cloud](https://shelfiq-505214.web.app)**
+
+ShelfIQ is deployed end to end on Google Cloud, not only described as a target architecture. Firebase Hosting serves the React application, Cloud Run serves the Fastify API, a Cloud Run worker pool processes the durable PostgreSQL queue, Cloud SQL stores the operational model, and private Cloud Storage holds uploaded shelf evidence. Cloud Build publishes one immutable container image that is reused by the API, worker, migration job, and seed job.
+
+| Surface         | Live resource                                                                        |
+| --------------- | ------------------------------------------------------------------------------------ |
+| Web application | [shelfiq-505214.web.app](https://shelfiq-505214.web.app)                             |
+| API health      | [Cloud Run `/health`](https://shelfiq-api-391061823358.europe-north1.run.app/health) |
+| Region          | `europe-north1`                                                                      |
+| Runtime         | Cloud Run service + Cloud Run worker pool                                            |
+| Data            | Cloud SQL for PostgreSQL 17 + private Cloud Storage                                  |
+| Delivery        | Cloud Build + Artifact Registry + explicit migration jobs                            |
+
+The live environment is intentionally a public portfolio demo. It uses seeded fictional data and cost-conscious resource limits; it is not presented as a production tenant deployment.
+
 ## Why this project exists
 
 Retail and FMCG teams can collect hundreds of store observations without answering the operational question that matters:
@@ -41,6 +58,33 @@ ShelfIQ is a focused answer to those questions. Gemini interprets images; typed 
 - Mobile field mode with route start, arrival, skip, verification upload, and stop completion.
 - Before/after evidence where application rules, never Gemini, decide whether an issue is resolved.
 - Deterministic synthetic history across 25 stores, three retailers, four Finnish cities, 18 products, 300+ visits, and 90 days.
+- A verified Google Cloud deployment with immutable delivery, explicit migrations, private object storage, pinned secrets, least-privilege runtime identities, and health checks.
+
+## Product tour
+
+### See the network before choosing the work
+
+The overview brings compliance, availability, shelf share, execution gaps, and historical trends into one filterable operating view. A category manager can move from network health to the exceptions that need attention without assembling a report first.
+
+![ShelfIQ overview dashboard with retail execution KPIs and trends](screenshots/Screenshot%202026-08-11%20175256.png)
+
+### Find the stores where execution is breaking down
+
+The store explorer combines geographic context with sortable performance data. Search and business filters narrow the network while map markers make regional clusters and critical stores immediately visible.
+
+![ShelfIQ store explorer with a map of Finland and compliance-ranked stores](screenshots/Screenshot%202026-08-11%20175324.png)
+
+### Understand the store, not just its score
+
+Each store has a longitudinal view of compliance, availability, shelf share, audit history, and open execution gaps. Teams can investigate what changed and continue into the visits, scans, products, and issues behind the headline metric.
+
+![ShelfIQ store detail showing compliance history and operational context](screenshots/Screenshot%202026-08-11%20175703.png)
+
+### Turn opportunity into a feasible field route
+
+Smart Route balances issue value against travel time and the representative's available day. The result is an ordered route with visible opportunity scores, travel estimates, and the specific shelf problems worth inspecting at every stop.
+
+![ShelfIQ Smart Route showing an optimized Tampere field route](screenshots/Screenshot%202026-08-11%20175355.png)
 
 ## Demo workflow
 
@@ -100,17 +144,17 @@ Mock mode makes this entire workflow deterministic and requires no external API 
 
 ShelfIQ is a modular monolith. The API, worker, domain services, and database live in one understandable codebase, while the worker runs as a separate process. That keeps transactions cohesive and deployment simple without introducing Kafka, Redis, Kubernetes, or microservice boundaries the product does not need.
 
-| Area              | Implementation                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------ |
-| Frontend          | React, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router, Recharts, Leaflet           |
-| API               | Node.js, Fastify, TypeScript, Zod, multipart uploads, consistent REST errors                     |
-| Persistence       | PostgreSQL, Prisma schema and migrations, parameterized raw SQL                                  |
-| Shelf analysis    | ShelfAnalyzer interface, deterministic Mock analyzer, Gemini structured output                   |
-| Background work   | PostgreSQL jobs with atomic claims, retries, stale-lock recovery, and idempotent writes          |
-| Storage           | StorageProvider with local disk and private Google Cloud Storage implementations                 |
-| Routing           | Haversine estimates, opportunity-per-minute selection, nearest-neighbor ordering, 2-opt          |
-| Quality           | ESLint, strict TypeScript, Vitest, React Testing Library, Docker Compose, GitHub Actions         |
-| Deployment target | Firebase Hosting, Cloud Run API, Cloud Run worker pool, Cloud SQL, Cloud Storage, Secret Manager |
+| Area            | Implementation                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| Frontend        | React, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router, Recharts, Leaflet               |
+| API             | Node.js, Fastify, TypeScript, Zod, multipart uploads, consistent REST errors                         |
+| Persistence     | PostgreSQL, Prisma schema and migrations, parameterized raw SQL                                      |
+| Shelf analysis  | ShelfAnalyzer interface, deterministic Mock analyzer, Gemini structured output                       |
+| Background work | PostgreSQL jobs with atomic claims, retries, stale-lock recovery, and idempotent writes              |
+| Storage         | StorageProvider with local disk and private Google Cloud Storage implementations                     |
+| Routing         | Haversine estimates, opportunity-per-minute selection, nearest-neighbor ordering, 2-opt              |
+| Quality         | ESLint, strict TypeScript, Vitest, React Testing Library, Docker Compose, GitHub Actions             |
+| Deployment      | Live on Firebase Hosting, Cloud Run, Cloud SQL, Cloud Storage, Secret Manager, and Artifact Registry |
 
 ## Engineering decisions that matter
 
@@ -492,7 +536,57 @@ Authentication and tenant authorization are intentionally outside the portfolio 
 
 ## Google Cloud deployment
 
-The repository is prepared for this target architecture:
+ShelfIQ is deployed in `europe-north1` using the same provider boundaries exercised locally. The deployment is not a static screenshot or an architecture proposal: the browser, API, database, object storage, background worker, migration path, secrets, and container delivery pipeline are live.
+
+### Cloud topology
+
+```mermaid
+flowchart LR
+  Browser[Firebase Hosting<br/>React / Vite] --> API[Cloud Run service<br/>Fastify API]
+  API --> SQL[(Cloud SQL<br/>PostgreSQL 17)]
+  API --> GCS[(Private Cloud Storage<br/>shelf images)]
+  Worker[Cloud Run worker pool<br/>queue consumer] --> SQL
+  Worker --> GCS
+  Worker --> Gemini[Gemini API]
+  Secrets[Secret Manager] -. runtime injection .-> API
+  Secrets -. runtime injection .-> Worker
+  Build[Cloud Build] --> Registry[Artifact Registry]
+  Registry --> API
+  Registry --> Worker
+  Registry --> Jobs[Migration + seed jobs]
+  Jobs --> SQL
+```
+
+| Resource              | Deployment decision                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Firebase Hosting      | Global HTTPS frontend, SPA fallback, and immutable caching for versioned assets                               |
+| Cloud Run API         | Public Fastify service with zero minimum instances and a one-instance ceiling for the demo                    |
+| Cloud Run worker pool | One continuous queue consumer so uploaded scans progress without an incoming HTTP request                     |
+| Cloud SQL             | PostgreSQL 17 over the managed `/cloudsql` Unix socket; application credentials never enter source control    |
+| Cloud Storage         | Uniform bucket-level access, public access prevention, private UUID object keys, and generation preconditions |
+| Secret Manager        | Separately versioned `DATABASE_URL` and `GEMINI_API_KEY`, injected only into server-side runtimes             |
+| Artifact Registry     | Region-local immutable API/worker image                                                                       |
+| Cloud Build           | Dedicated build identity with scoped source-read, repository-write, and log-write permissions                 |
+| Cloud Run Jobs        | Explicit migrations before rollout; destructive synthetic seed only for a new disposable demo database        |
+| Cost controls         | Shared-core database, API max-instance limit, no HA replica, no automatic storage growth, and budget alerts   |
+
+One Docker image serves four roles: API, worker, migration job, and seed job. That removes image drift between schema changes and runtime code. Deployments never run `prisma migrate dev`; committed migrations execute through an explicit Cloud Run Job before the API revision receives traffic.
+
+### Verified live path
+
+The deployed system was checked at each boundary:
+
+1. Cloud Build compiled and pushed the production image to Artifact Registry.
+2. The migration job applied all committed Prisma migrations.
+3. The one-time seed job loaded the deterministic fictional retail history.
+4. `GET /health` and `GET /api/dashboard/summary` returned HTTP 200 from Cloud Run.
+5. The worker pool reported `Ready=True` with the same image as the API.
+6. Firebase Hosting and a nested SPA route both returned HTTP 200.
+7. A browser-origin API request returned the explicit Firebase `Access-Control-Allow-Origin` value.
+
+The remaining provider-specific check is a real shelf-photo upload. That single workflow validates the Gemini credential, image interpretation, queue lifecycle, controlled matching, issue recalculation, and persisted evidence together.
+
+### Deployment architecture
 
 ```text
 Firebase Hosting ──> Cloud Run API ──> Cloud SQL for PostgreSQL
@@ -507,57 +601,84 @@ Secret Manager: DATABASE_URL / GEMINI_API_KEY
 Artifact Registry + Cloud Build: container delivery
 ```
 
-The repository contains deployment configuration; it does not claim that a Google Cloud project was provisioned from this development environment.
+The live environment uses the architecture above. The following sequence documents how to reproduce it in another project; resource sizes are demo choices, not production defaults.
 
-### Provision the core resources
+### Reproduce the deployment
 
 Replace uppercase placeholders:
 
 ```bash
 gcloud config set project PROJECT_ID
-gcloud services enable run.googleapis.com sqladmin.googleapis.com storage.googleapis.com secretmanager.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+gcloud services enable run.googleapis.com sqladmin.googleapis.com storage.googleapis.com secretmanager.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com firebase.googleapis.com firebasehosting.googleapis.com
 gcloud artifacts repositories create shelfiq --repository-format=docker --location=europe-north1
-gcloud storage buckets create gs://PROJECT_ID-shelfiq-images --location=europe-north1 --uniform-bucket-level-access
-gcloud sql instances create shelfiq-db --database-version=POSTGRES_17 --region=europe-north1
+gcloud storage buckets create gs://PROJECT_ID-shelfiq-images --location=europe-north1 --uniform-bucket-level-access --public-access-prevention
+gcloud sql instances create shelfiq-db --database-version=POSTGRES_17 --edition=enterprise --tier=db-f1-micro --region=europe-north1 --availability-type=zonal --storage-size=10GB --no-storage-auto-increase --no-backup
 gcloud sql databases create shelfiq --instance=shelfiq-db
 gcloud sql users create shelfiq --instance=shelfiq-db --password=STRONG_PASSWORD
 ```
 
-Create a narrowly scoped runtime service account with Cloud SQL Client, Storage Object User on the image bucket, and Secret Manager Secret Accessor. Store DATABASE_URL and GEMINI_API_KEY in Secret Manager.
+Create a narrowly scoped runtime service account with Cloud SQL Client, Storage Object User on the image bucket, and Secret Manager Secret Accessor. Store `DATABASE_URL` and `GEMINI_API_KEY` as separately versioned secrets. The Prisma URL must use the Cloud SQL Unix socket:
+
+```text
+postgresql://USER:ENCODED_PASSWORD@localhost/shelfiq?host=/cloudsql/PROJECT_ID:europe-north1:shelfiq-db&schema=public&connection_limit=3
+```
+
+Do not download a service-account key. Cloud Run uses its attached service identity, and secret versions should be pinned in each revision instead of resolved implicitly.
 
 ### Build, migrate, and deploy
 
+The checked-in Cloud Build configuration publishes one image for every server-side role. The live project uses a dedicated build identity rather than the default Compute Engine identity.
+
 ```bash
-gcloud builds submit --config deploy/gcp/cloudbuild-api.yaml
+gcloud builds submit --config deploy/gcp/cloudbuild-api.yaml --substitutions _REGION=europe-north1,_REPOSITORY=shelfiq,_TAG=COMMIT_SHA
 ```
 
 Run committed migrations as a Cloud Run Job before the new API receives traffic:
 
 ```bash
-gcloud run jobs deploy shelfiq-migrate --image IMAGE_URL --region europe-north1 --command npm --args run,db:migrate:deploy --set-secrets DATABASE_URL=shelfiq-database-url:latest --add-cloudsql-instances PROJECT_ID:europe-north1:shelfiq-db --service-account shelfiq-runtime@PROJECT_ID.iam.gserviceaccount.com
+gcloud run jobs deploy shelfiq-migrate --image IMAGE_URL --region europe-north1 --command npm --args run,db:migrate:deploy --set-secrets DATABASE_URL=shelfiq-database-url:DB_VERSION --set-cloudsql-instances PROJECT_ID:europe-north1:shelfiq-db --service-account shelfiq-runtime@PROJECT_ID.iam.gserviceaccount.com --max-retries 0
 gcloud run jobs execute shelfiq-migrate --region europe-north1 --wait
+```
+
+The seed runs as a separate job because it deletes existing business data before rebuilding the deterministic demo. Execute it once for a new demo database; never attach it to normal releases.
+
+```bash
+gcloud run jobs deploy shelfiq-seed --image IMAGE_URL --region europe-north1 --command npm --args run,db:seed --set-secrets DATABASE_URL=shelfiq-database-url:DB_VERSION --set-cloudsql-instances PROJECT_ID:europe-north1:shelfiq-db --service-account shelfiq-runtime@PROJECT_ID.iam.gserviceaccount.com --max-retries 0
+gcloud run jobs execute shelfiq-seed --region europe-north1 --wait
 ```
 
 Deploy the API with Cloud SQL, GCS, and Secret Manager configuration:
 
 ```bash
-gcloud run deploy shelfiq-api --image IMAGE_URL --region europe-north1 --allow-unauthenticated --add-cloudsql-instances PROJECT_ID:europe-north1:shelfiq-db --service-account shelfiq-runtime@PROJECT_ID.iam.gserviceaccount.com --set-env-vars SHELF_ANALYZER=gemini,GEMINI_MODEL=gemini-3.6-flash,STORAGE_PROVIDER=gcs,GCS_BUCKET=PROJECT_ID-shelfiq-images,CORS_ORIGIN=https://PROJECT_ID.web.app --set-secrets DATABASE_URL=shelfiq-database-url:latest,GEMINI_API_KEY=shelfiq-gemini-api-key:latest
+gcloud run deploy shelfiq-api --image IMAGE_URL --region europe-north1 --allow-unauthenticated --set-cloudsql-instances PROJECT_ID:europe-north1:shelfiq-db --service-account shelfiq-runtime@PROJECT_ID.iam.gserviceaccount.com --set-env-vars SHELF_ANALYZER=gemini,GEMINI_MODEL=gemini-3.6-flash,STORAGE_PROVIDER=gcs,GCS_BUCKET=PROJECT_ID-shelfiq-images,CORS_ORIGIN=https://PROJECT_ID.web.app --set-secrets DATABASE_URL=shelfiq-database-url:DB_VERSION,GEMINI_API_KEY=shelfiq-gemini-api-key:GEMINI_VERSION --min 0 --max 1 --cpu 1 --memory 512Mi
 ```
 
-Copy deploy/gcp/worker-pool.yaml.example, replace its placeholders and image tag, then deploy it:
+Deploy the queue consumer from the same image. Worker pools do not expose an HTTP endpoint; one manually scaled instance continuously claims PostgreSQL jobs.
 
 ```bash
-gcloud beta run worker-pools replace worker-pool.yaml --region europe-north1
+gcloud run worker-pools deploy shelfiq-worker --image IMAGE_URL --region europe-north1 --instances 1 --set-cloudsql-instances PROJECT_ID:europe-north1:shelfiq-db --service-account shelfiq-runtime@PROJECT_ID.iam.gserviceaccount.com --set-env-vars SHELF_ANALYZER=gemini,GEMINI_MODEL=gemini-3.6-flash,STORAGE_PROVIDER=gcs,GCS_BUCKET=PROJECT_ID-shelfiq-images,WORKER_ID=cloud-run-worker,WORKER_POLL_MS=2000 --set-secrets DATABASE_URL=shelfiq-database-url:DB_VERSION,GEMINI_API_KEY=shelfiq-gemini-api-key:GEMINI_VERSION --command node --args apps/api/dist/worker.js --cpu 1 --memory 512Mi
 ```
 
 Build the frontend after the API URL is known:
 
 ```bash
-VITE_API_URL=https://SHELFIQ_API_URL/api npm run build -w @shelfiq/web
+API_URL="$(gcloud run services describe shelfiq-api --region europe-north1 --format='value(status.url)')"
+VITE_API_URL="${API_URL}/api" npm run build -w @shelfiq/web
 npx firebase-tools deploy --only hosting --project PROJECT_ID
 ```
 
-Before a real rollout, configure least-privilege IAM, backups and restore testing, private connectivity where appropriate, alerts, image retention, budget controls, and explicit CORS/domain values.
+Verify the release rather than treating successful deploy commands as proof:
+
+```bash
+curl "${API_URL}/health"
+curl "${API_URL}/api/dashboard/summary"
+curl -I "https://PROJECT_ID.web.app"
+gcloud run worker-pools describe shelfiq-worker --region europe-north1
+```
+
+### Demo deployment versus production
+
+The live environment proves the architecture and delivery path, but its cost-saving choices are explicit. The database is single-zone with backups disabled, the worker has one manually scaled instance, and the public API has no authentication. A production rollout should add tenant isolation and RBAC, enable and test database backups, use private connectivity where required, define image retention and deletion policies, add queue-depth and retry alerts, and evaluate autoscaling or a managed event queue as volume grows.
 
 ## Known limitations
 
@@ -569,7 +690,7 @@ Before a real rollout, configure least-privilege IAM, backups and restore testin
 - Gemini performance varies with image quality and has no formal accuracy claim here.
 - There is no labeled SKU benchmark, human-review queue, or model-monitoring dashboard.
 - The demo models shelf facings and execution targets, not financial impact.
-- GCP deployment still requires project-specific security, billing, domain, and operations review.
+- The live GCP environment is a public, cost-conscious portfolio deployment, not a production tenant boundary.
 
 ## Production readiness checklist
 
@@ -579,8 +700,8 @@ Before a real rollout, configure least-privilege IAM, backups and restore testin
 - [ ] Add labeled image evaluation, confidence calibration, and human review.
 - [ ] Add end-to-end browser coverage for upload, route start, verification, and resolution.
 - [ ] Configure managed PostgreSQL backups, monitoring, and tested restores.
-- [ ] Run migrations as an explicit deployment job before application rollout.
-- [ ] Use workload identity and Secret Manager instead of downloaded credential files.
+- [x] Run migrations as an explicit deployment job before application rollout.
+- [x] Use attached service identities and Secret Manager instead of downloaded credential files.
 - [ ] Add structured-log sinks, error monitoring, queue-depth alerts, and retry alerts.
 - [ ] Define image retention, privacy, and deletion policies before real store photos.
 

@@ -21,3 +21,5 @@ steps:
       ]
 images:
   - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/api:${_TAG}"
+options:
+  logging: CLOUD_LOGGING_ONLY
