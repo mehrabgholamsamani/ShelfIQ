@@ -1,0 +1,31 @@
+{
+  "name": "@shelfiq/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "dev:worker": "tsx watch src/worker.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "start:worker": "node dist/worker.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@fastify/cors": "10.0.1",
+    "@fastify/multipart": "10.1.0",
+    "@google-cloud/storage": "^7.22.0",
+    "@google/genai": "2.16.0",
+    "@prisma/client": "6.2.1",
+    "@shelfiq/shared": "1.0.0",
+    "dotenv": "16.4.7",
+    "fastify": "5.11.3",
+    "file-type": "^21.3.4",
+    "zod": "3.24.1"
+  },
+  "devDependencies": {
+    "vitest": "3.0.5"
+  }
+}
