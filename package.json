@@ -1,0 +1,46 @@
+{
+  "name": "shelfiq",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WORKER,WEB -c cyan,yellow,magenta \"npm run dev -w @shelfiq/api\" \"npm run dev:worker -w @shelfiq/api\" \"npm run dev -w @shelfiq/web\"",
+    "build": "npm run build -w @shelfiq/shared && npm run build -w @shelfiq/api && npm run build -w @shelfiq/web",
+    "typecheck": "npm run build -w @shelfiq/shared && npm run typecheck -w @shelfiq/shared && npm run typecheck -w @shelfiq/api && npm run typecheck -w @shelfiq/web",
+    "lint": "eslint \"**/*.{ts,tsx}\" --max-warnings=0",
+    "test": "npm run test --workspaces --if-present",
+    "test:coverage": "npm run test:coverage --workspaces --if-present",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:seed": "prisma db seed",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "9.17.0",
+    "@types/node": "22.10.5",
+    "concurrently": "9.1.2",
+    "eslint": "9.17.0",
+    "eslint-config-prettier": "9.1.0",
+    "eslint-plugin-react-hooks": "5.1.0",
+    "eslint-plugin-react-refresh": "0.4.16",
+    "globals": "15.14.0",
+    "prettier": "3.4.2",
+    "prisma": "6.2.1",
+    "tsx": "4.19.2",
+    "typescript": "5.7.2",
+    "typescript-eslint": "8.18.2"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

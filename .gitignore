@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+*.log
+storage/uploads/*
+!storage/uploads/.gitkeep
+.DS_Store
+.vite/
+*.tsbuildinfo
+apple-inspired-design-guide.txt
